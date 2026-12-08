@@ -462,65 +462,80 @@ function dedupe(list: GeneratedQuestion[]): GeneratedQuestion[] {
 }
 
 async function generateFromProvider(text: string, formats: QuestionFormat[], countPerFormat: number, cfg: AiProviderConfig, retries = 2): Promise<GeneratedQuestion[]> {
+  const targetTotal = countPerFormat * formats.length;
   const perCall = perCallFor(cfg);
   const numChunks = Math.max(1, Math.min(12, Math.ceil(countPerFormat / perCall)));
   const chunks = numChunks > 1 ? chunkText(text, Math.ceil(text.length / numChunks)) : [text];
 
   // Stage 1: analyze every chunk for exam-likely concepts
-  const topicsPerChunk = Math.max(3, Math.ceil((countPerFormat * 1.4) / chunks.length));
+  const topicsPerChunk = Math.max(5, Math.ceil((countPerFormat * 2) / chunks.length));
   const analyzed = await runWithConcurrency(chunks, Math.max(1, Math.min(concurrencyFor(cfg), chunks.length)), (chunk) =>
     analyzeChunk(chunk, topicsPerChunk, cfg, retries)
   );
   const topics = dedupeTopics(analyzed.flat());
 
-  if (topics.length === 0) {
-    const jobs: Array<{ chunk: string; fmt: QuestionFormat; ask: number }> = [];
-    for (const fmt of formats) {
-      let need = countPerFormat;
-      for (let ci = 0; ci < chunks.length && need > 0; ci++) {
-        const chunksLeft = chunks.length - ci;
-        const ask = Math.min(Math.ceil(need / chunksLeft), perCall);
-        if (ask <= 0) break;
-        jobs.push({ chunk: chunks[ci], fmt, ask });
-        need -= ask;
+  // Collect questions, then top-up if the model under-delivers (common).
+  let all: GeneratedQuestion[] = [];
+  const maxRounds = 3;
+
+  for (let round = 0; round < maxRounds && all.length < targetTotal; round++) {
+    const stillNeed = targetTotal - all.length;
+    // Ask for a bit more than needed so we survive dedupe / partial returns
+    const askPerFormat = Math.max(1, Math.ceil((stillNeed / formats.length) * (round === 0 ? 1.3 : 1.1)));
+
+    if (topics.length === 0) {
+      const jobs: Array<{ chunk: string; fmt: QuestionFormat; ask: number }> = [];
+      for (const fmt of formats) {
+        let need = askPerFormat;
+        for (let ci = 0; ci < chunks.length && need > 0; ci++) {
+          const chunksLeft = chunks.length - ci;
+          const ask = Math.min(Math.ceil(need / chunksLeft), perCall);
+          if (ask <= 0) break;
+          jobs.push({ chunk: chunks[ci], fmt, ask });
+          need -= ask;
+        }
       }
+      const results = await runWithConcurrency(jobs, Math.max(1, Math.min(concurrencyFor(cfg), jobs.length)), async (job) => {
+        try {
+          return await callProviderRaw(job.chunk, [job.fmt], job.ask, cfg, retries);
+        } catch (err: any) {
+          console.error(`Generation failed for ${job.fmt}:`, err?.message || err);
+          return [] as GeneratedQuestion[];
+        }
+      });
+      all = dedupe([...all, ...results.flat()]);
+    } else {
+      const jobs: Array<{ fmt: QuestionFormat; ask: number; topicSlice: ExamTopic[] }> = [];
+      for (const fmt of formats) {
+        let need = askPerFormat;
+        let offset = all.filter((q) => q.type === fmt).length; // rotate past already-used topics
+        while (need > 0) {
+          const ask = Math.min(need, perCall);
+          const topicSlice = Array.from(
+            { length: Math.min(topics.length, Math.max(ask, 5)) },
+            (_, i) => topics[(offset + i) % topics.length]
+          );
+          jobs.push({ fmt, ask, topicSlice });
+          need -= ask;
+          offset += ask;
+        }
+      }
+      const results = await runWithConcurrency(jobs, Math.max(1, Math.min(concurrencyFor(cfg), jobs.length)), async (job) => {
+        try {
+          return await callProviderWithTopics(job.topicSlice, job.fmt, job.ask, cfg, retries);
+        } catch (err: any) {
+          console.error(`Generation failed for ${job.fmt}:`, err?.message || err);
+          return [] as GeneratedQuestion[];
+        }
+      });
+      all = dedupe([...all, ...results.flat()]);
     }
-    const results = await runWithConcurrency(jobs, Math.max(1, Math.min(concurrencyFor(cfg), jobs.length)), async (job) => {
-      try {
-        return await callProviderRaw(job.chunk, [job.fmt], job.ask, cfg, retries);
-      } catch (err: any) {
-        console.error(`Generation failed for ${job.fmt}:`, err?.message || err);
-        return [] as GeneratedQuestion[];
-      }
-    });
-    return dedupe(results.flat()).slice(0, countPerFormat * formats.length + Math.ceil(countPerFormat * 0.2));
+
+    // If a round produced nothing, further rounds are unlikely to help
+    if (all.length === 0 && round > 0) break;
   }
 
-  // Stage 2: write questions against identified topics
-  const jobs: Array<{ fmt: QuestionFormat; ask: number; topicSlice: ExamTopic[] }> = [];
-  for (const fmt of formats) {
-    let need = countPerFormat;
-    let offset = 0;
-    while (need > 0) {
-      const ask = Math.min(need, perCall);
-      const topicSlice = Array.from({ length: Math.min(topics.length, Math.max(ask, 5)) }, (_, i) => topics[(offset + i) % topics.length]);
-      jobs.push({ fmt, ask, topicSlice });
-      need -= ask;
-      offset += ask;
-    }
-  }
-
-  const results = await runWithConcurrency(jobs, Math.max(1, Math.min(concurrencyFor(cfg), jobs.length)), async (job) => {
-    try {
-      return await callProviderWithTopics(job.topicSlice, job.fmt, job.ask, cfg, retries);
-    } catch (err: any) {
-      console.error(`Generation failed for ${job.fmt}:`, err?.message || err);
-      return [] as GeneratedQuestion[];
-    }
-  });
-
-  const unique = dedupe(results.flat());
-  return unique.slice(0, countPerFormat * formats.length + Math.ceil(countPerFormat * 0.2));
+  return all.slice(0, targetTotal);
 }
 
 async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
