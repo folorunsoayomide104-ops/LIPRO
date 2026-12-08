@@ -1,17 +1,22 @@
 import { resolveNvidiaApiKey, NVIDIA_BASE_URL } from './ai';
 
 /**
- * Vision model chain. The previous default (meta/llama-3.2-11b-vision-instruct)
- * started returning HTTP 410 Gone on NVIDIA NIM. Keep a short ordered list so
- * we can fall through if any single model is retired or rate-limited.
+ * Vision model chain (updated Dec 2026).
+ *
+ * Older models (meta/llama-3.2-11b-vision-instruct, meta/llama-3.2-90b-vision-instruct,
+ * nvidia/llama-3.1-nemotron-nano-vl-8b-v1, nvidia/nemotron-nano-12b-v2-vl) have all
+ * been retired with HTTP 410 Gone.
+ *
+ * Current working vision models on NVIDIA NIM:
+ *   - nvidia/nemotron-3.5-super-vl-120b-a12b
+ *   - nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
  *
  * Override the whole chain with NVIDIA_VISION_MODEL (single model) or
  * NVIDIA_VISION_MODEL_CHAIN (comma-separated) in env.
  */
 const DEFAULT_VISION_MODELS = [
-  'nvidia/llama-3.1-nemotron-nano-vl-8b-v1', // document intelligence / OCR focused
-  'nvidia/nemotron-nano-12b-v2-vl',
-  'meta/llama-3.2-90b-vision-instruct',
+  'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
 ];
 
 function resolveVisionModels(): string[] {
@@ -28,15 +33,10 @@ function resolveVisionModels(): string[] {
 
 /**
  * Vision/OCR is resolved independently of the chat provider — same
- * reasoning as embeddings (lib/embeddings.ts). Confirmed directly against
- * Groq's live model catalog: it currently offers no vision-capable model
- * at all (the previous default, llama-3.2-11b-vision-preview, no longer
- * exists there), so routing through whichever provider is configured for
- * chat silently broke every image/scanned-PDF read for a Groq-configured
- * account — including this app's own server-level key. NVIDIA NIM is the
- * only provider integrated here that actually hosts a working vision
- * model, so this always uses an NVIDIA key regardless of what's set for
- * chat, and fails with a clear message when no NVIDIA key exists.
+ * reasoning as embeddings (lib/embeddings.ts). NVIDIA NIM is the only
+ * provider integrated here that hosts working vision models, so this always
+ * uses an NVIDIA key regardless of what's set for chat, and fails with a
+ * clear message when no NVIDIA key exists.
  */
 export async function extractTextFromImage(buffer: Buffer, userId: string): Promise<string> {
   const apiKey = await resolveNvidiaApiKey(userId);
