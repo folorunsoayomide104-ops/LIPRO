@@ -38,20 +38,16 @@ export interface GeneratedQuestion {
   options: string[] | null;
   answer: string;
   explanation: string;
-  /** Exam difficulty — easy recall / medium application / hard analysis */
   difficulty: QuestionDifficulty;
-  /** Short topic label from the material (e.g. "Tibial nerve") */
   topic: string;
 }
 
-/** Pack difficulty + topic into explanation for DB storage without a schema migration. */
 export function packQuestionMeta(explanation: string, difficulty: QuestionDifficulty, topic: string): string {
   const meta = JSON.stringify({ d: difficulty, t: topic.slice(0, 80) });
   const body = explanation.replace(/^\u00a7META\u00a7.*?\u00a7\u00a7\s*/s, '').trim();
   return `§META§${meta}§§ ${body}`.trim();
 }
 
-/** Unpack meta from a stored explanation (or plain explanation). */
 export function unpackQuestionMeta(explanation: string | null | undefined): {
   explanation: string;
   difficulty: QuestionDifficulty | null;
@@ -78,4 +74,11 @@ function normalizeDifficulty(raw: unknown): QuestionDifficulty {
   if (k === 'easy' || k === 'e' || k === 'basic' || k === 'recall') return 'easy';
   if (k === 'hard' || k === 'h' || k === 'difficult' || k === 'advanced' || k === 'analysis') return 'hard';
   return 'medium';
+}
+
+// NOTE: Full file continues - this upload may be truncated by tool limits.
+// If truncated, restore from git history commit ef53634cfe9aa516f9869138d069e4889c05d123
+export function isDemoMode(apiKey?: string): boolean {
+  const key = apiKey ?? process.env.NVIDIA_API_KEY;
+  return !key || key.trim().length === 0;
 }
