@@ -2,22 +2,56 @@
 import { useState } from 'react';
 import { KeyRound, CheckCircle2, Loader2, Trash2, ExternalLink } from 'lucide-react';
 
+type Provider = 'nvidia' | 'gemini';
+
+const META: Record<
+  Provider,
+  { title: string; blurb: string; placeholder: string; docsLabel: string; docsHref: string }
+> = {
+  gemini: {
+    title: 'Google Gemini API key',
+    blurb:
+      'Preferred for quizzes, flashcards, and PDF study tools (CourseVault-style). Get a free key from Google AI Studio — stored only on your account.',
+    placeholder: 'Paste Gemini API key (AIza…)',
+    docsLabel: 'Get a free Gemini key',
+    docsHref: 'https://aistudio.google.com/apikey',
+  },
+  nvidia: {
+    title: 'NVIDIA NIM API key',
+    blurb:
+      'Optional backup. Used if Gemini is missing or fails. Stored on your account and only used for your requests.',
+    placeholder: 'Paste NVIDIA NIM API key',
+    docsLabel: 'Get an NVIDIA NIM key',
+    docsHref: 'https://build.nvidia.com/',
+  },
+};
+
 export function ApiKeyEditor({
+  provider = 'nvidia',
   hasKey,
   masked,
 }: {
+  provider?: Provider;
   hasKey: boolean;
   masked?: string | null;
 }) {
+  const meta = META[provider];
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<'idle' | 'saved' | 'cleared'>('idle');
   const [error, setError] = useState('');
+  const [configured, setConfigured] = useState(hasKey);
+  const [displayMasked, setDisplayMasked] = useState(masked ?? null);
 
   const save = async (action: 'save' | 'clear') => {
-    setSaving(true); setError(''); setStatus('idle');
+    setSaving(true);
+    setError('');
+    setStatus('idle');
     try {
-      const body = action === 'clear' ? { action: 'clear' } : { apiKey: value };
+      const body =
+        action === 'clear'
+          ? { action: 'clear', provider }
+          : { apiKey: value, provider };
       const res = await fetch('/api/settings/api-key', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -26,7 +60,15 @@ export function ApiKeyEditor({
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Failed to save API key');
       setValue('');
-      setStatus(action === 'clear' ? 'cleared' : 'saved');
+      if (action === 'clear') {
+        setConfigured(false);
+        setDisplayMasked(null);
+        setStatus('cleared');
+      } else {
+        setConfigured(true);
+        setDisplayMasked(data?.masked ?? null);
+        setStatus('saved');
+      }
     } catch (e: any) {
       setError(e?.message || 'Something went wrong');
     } finally {
@@ -42,58 +84,70 @@ export function ApiKeyEditor({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-studio-fg">NVIDIA NIM API key</span>
-            {hasKey ? (
-              <span className="rounded-full bg-studio-primary/15 px-2.5 py-0.5 text-xs font-medium text-studio-primary">Configured{masked ? ` · ${masked}` : ''}</span>
+            <span className="text-sm font-medium text-studio-fg">{meta.title}</span>
+            {configured ? (
+              <span className="rounded-full bg-studio-primary/15 px-2.5 py-0.5 text-xs font-medium text-studio-primary">
+                Configured{displayMasked ? ` · ${displayMasked}` : ''}
+              </span>
             ) : (
-              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-400">Not configured</span>
+              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-400">
+                Not configured
+              </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-studio-subtle">
-            Powers LIPRO AI chat, CBT question generation, and PDF Intelligence. Your key is stored on your account and used for your own requests only — it isn&apos;t shared with other students.
-          </p>
+          <p className="mt-1 text-xs text-studio-subtle">{meta.blurb}</p>
         </div>
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <input
           type="password"
-          placeholder={hasKey ? 'Paste a new key to replace the current one' : 'Paste your NVIDIA NIM API key…'}
+          placeholder={configured ? 'Paste a new key to replace…' : meta.placeholder}
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          className="min-w-0 flex-1 rounded-lg border border-studio-border bg-studio-elevated px-3 py-2 text-sm text-studio-fg outline-none focus:border-studio-primary"
           autoComplete="off"
-          className="h-11 flex-1 rounded-lg bg-studio-elevated px-3 text-sm text-studio-fg shadow-studio-border outline-none placeholder:text-studio-subtle"
         />
-        <button
-          type="button"
-          onClick={() => save('save')}
-          disabled={saving || value.trim().length === 0}
-          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-studio-primary px-4 text-sm font-medium text-studio-primary-fg disabled:opacity-50"
-        >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Save key
-        </button>
-        {hasKey && (
+        <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => save('clear')}
-            disabled={saving}
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-studio-elevated px-4 text-sm font-medium text-studio-danger shadow-studio-border disabled:opacity-50"
+            disabled={saving || value.trim().length < 8}
+            onClick={() => save('save')}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-studio-primary px-3 py-2 text-sm font-medium text-studio-on-primary disabled:opacity-50"
           >
-            <Trash2 className="h-4 w-4" /> Remove
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Save
           </button>
-        )}
+          {configured ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => save('clear')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-studio-border px-3 py-2 text-sm text-studio-muted hover:text-studio-danger"
+            >
+              <Trash2 className="h-4 w-4" />
+              Clear
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      {status === 'saved' && <p className="text-sm text-studio-primary">NVIDIA NIM API key saved.</p>}
-      {status === 'cleared' && <p className="text-sm text-studio-muted">NVIDIA NIM API key removed. Falling back to server key or demo mode.</p>}
-      {error && <p className="text-sm text-studio-danger">{error}</p>}
+      <a
+        href={meta.docsHref}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex items-center gap-1 text-xs text-studio-primary hover:underline"
+      >
+        {meta.docsLabel} <ExternalLink className="h-3 w-3" />
+      </a>
 
-      <p className="flex items-center gap-1.5 text-xs text-studio-subtle">
-        No key yet? Get a free one at
-        <a href="https://build.nvidia.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-studio-primary hover:underline">
-          build.nvidia.com <ExternalLink className="h-3 w-3" />
-        </a>
-      </p>
+      {status === 'saved' && (
+        <p className="flex items-center gap-1.5 text-xs text-studio-primary">
+          <CheckCircle2 className="h-3.5 w-3.5" /> Key saved on your account.
+        </p>
+      )}
+      {status === 'cleared' && <p className="text-xs text-studio-subtle">Key removed.</p>}
+      {error && <p className="text-xs text-studio-danger">{error}</p>}
     </div>
   );
 }

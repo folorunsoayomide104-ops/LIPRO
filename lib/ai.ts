@@ -1,19 +1,9 @@
 import { prisma } from '@/lib/prisma';
 
-// Single kill switch for every AI call in the app. Launch strategy: ship
-// fully working without any AI-dependent feature first, add AI back once
-// there's revenue to fund it reliably (this session spent a long stretch
-// fighting Groq/NVIDIA/Gemini all failing simultaneously — AI availability
-// isn't something this app can promise students on day one). Every route
-// that calls an AI provider (chat, CBT question generation, flashcard/
-// revision-guide generation, free-text grading, OCR, embeddings) must check
-// this FIRST, before resolving a provider or importing an AI client, so a
-// disabled state genuinely makes zero network calls rather than routing to
-// a "none" provider that still enters AI-shaped code. Flip AI_FEATURES_ENABLED=true
-// in Vercel env to turn everything back on without a code change.
-export const AI_FEATURES_ENABLED = process.env.AI_FEATURES_ENABLED === 'true';
+// Kill switch: only hard-off when explicitly "false". Otherwise AI is available
+// whenever the student has a key in Settings (preferred) or a server env key.
+export const AI_FEATURES_ENABLED = process.env.AI_FEATURES_ENABLED !== 'false';
 
-// SEE FULL FILE IN ARTIFACT - this is a critical restore
 export async function resolveNvidiaApiKey(userId: string): Promise<string> {
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { nvidiaApiKey: true } });
   const saved = u?.nvidiaApiKey?.trim();
@@ -21,7 +11,12 @@ export async function resolveNvidiaApiKey(userId: string): Promise<string> {
   return process.env.NVIDIA_API_KEY?.trim() || '';
 }
 
-export async function resolveGeminiApiKey(): Promise<string> {
+export async function resolveGeminiApiKey(userId?: string): Promise<string> {
+  if (userId) {
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { geminiApiKey: true } });
+    const saved = u?.geminiApiKey?.trim();
+    if (saved) return saved;
+  }
   return process.env.GEMINI_API_KEY?.trim() || '';
 }
 
@@ -37,32 +32,30 @@ export interface AiProviderConfig {
 export const NVIDIA_BASE_URL = process.env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1';
 export const NVIDIA_MODEL = process.env.NVIDIA_MODEL || 'meta/llama-3.1-8b-instruct';
 
-export const NVIDIA_MODEL_CHAIN = (
-  process.env.NVIDIA_MODEL_CHAIN?.split(',').map((s) => s.trim()).filter(Boolean)
-) || [
-  'deepseek-ai/deepseek-v4-flash-0731',
-  'meta/llama-3.1-8b-instruct',
-  'nvidia/llama-3.1-nemotron-nano-8b-v1',
-  'mistralai/mistral-nemotron',
-  'deepseek-ai/deepseek-v4-pro-0813',
-  'nvidia/llama-3.1-nemotron-51b-instruct',
-];
+export const NVIDIA_MODEL_CHAIN =
+  process.env.NVIDIA_MODEL_CHAIN?.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean) || [
+    'meta/llama-3.1-8b-instruct',
+    'nvidia/llama-3.1-nemotron-nano-8b-v1',
+    'mistralai/mistral-nemotron',
+  ];
 
-export const GEMINI_BASE_URL = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai';
-export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
+export const GEMINI_BASE_URL =
+  process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai';
+// Flash is the CourseVault-like default: cheap, strong on long notes + structured JSON.
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
 export async function resolveAiProvider(userId: string): Promise<AiProviderConfig> {
   const list = await resolveAiProviders(userId);
-  return list[0] ?? { provider: 'none', apiKey: '', baseURL: NVIDIA_BASE_URL, model: NVIDIA_MODEL };
+  return list[0] ?? { provider: 'none', apiKey: '', baseURL: GEMINI_BASE_URL, model: GEMINI_MODEL };
 }
 
 const PREFERRED_NVIDIA_MODELS = [
-  'deepseek-ai/deepseek-v4-flash-0731',
   'meta/llama-3.1-8b-instruct',
   'nvidia/llama-3.1-nemotron-nano-8b-v1',
   'mistralai/mistral-nemotron',
   'meta/llama-3.1-70b-instruct',
-  'nvidia/llama-3.3-nemotron-super-49b-v1',
 ];
 
 const NON_CHAT_HINTS =
@@ -81,7 +74,7 @@ function sizeRank(id: string): number {
 }
 
 const MAX_LIVE_CANDIDATES = 4;
-const PROBE_POOL_SIZE = 60;
+const PROBE_POOL_SIZE = 40;
 const PROBE_TIMEOUT_MS = 3_000;
 const PROBE_CONCURRENCY = 8;
 const PROBE_PHASE_BUDGET_MS = 5_000;
@@ -121,9 +114,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
   }
 }
 
-type ProbeResult = { model: string; ok: boolean };
-
-async function probeModel(apiKey: string, model: string): Promise<ProbeResult> {
+async function probeModel(apiKey: string, model: string): Promise<{ model: string; ok: boolean }> {
   try {
     const res = await fetchWithTimeout(
       `${NVIDIA_BASE_URL}/chat/completions`,
@@ -133,7 +124,12 @@ async function probeModel(apiKey: string, model: string): Promise<ProbeResult> {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ model, stream: false, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
+        body: JSON.stringify({
+          model,
+          stream: false,
+          max_tokens: 1,
+          messages: [{ role: 'user', content: 'hi' }],
+        }),
       },
       PROBE_TIMEOUT_MS
     );
@@ -186,7 +182,10 @@ async function resolveNvidiaModelsLive(apiKey: string): Promise<string[]> {
     const probeResults = await mapWithConcurrency(rankedPool, PROBE_CONCURRENCY, probeDeadline, (model) =>
       probeModel(apiKey, model)
     );
-    const ranked = probeResults.filter((r) => r.ok).map((r) => r.model).slice(0, MAX_LIVE_CANDIDATES);
+    const ranked = probeResults
+      .filter((r) => r.ok)
+      .map((r) => r.model)
+      .slice(0, MAX_LIVE_CANDIDATES);
     const models = ranked.length ? ranked : NVIDIA_MODEL_CHAIN;
     nvidiaModelListCache.set(apiKey, { models, expiresAt: Date.now() + MODEL_LIST_CACHE_TTL_MS });
     return models;
@@ -195,12 +194,23 @@ async function resolveNvidiaModelsLive(apiKey: string): Promise<string[]> {
   }
 }
 
+/** Gemini first (CourseVault-like), then NVIDIA. Keys come from Settings. */
 export async function resolveAiProviders(userId: string): Promise<AiProviderConfig[]> {
   const [nvidiaKey, geminiKey] = await Promise.all([
     resolveNvidiaApiKey(userId),
-    resolveGeminiApiKey(),
+    resolveGeminiApiKey(userId),
   ]);
   const list: AiProviderConfig[] = [];
+
+  if (geminiKey) {
+    list.push({
+      provider: 'gemini',
+      apiKey: geminiKey,
+      baseURL: GEMINI_BASE_URL,
+      model: GEMINI_MODEL,
+    });
+  }
+
   if (nvidiaKey) {
     const candidates = await resolveNvidiaModelsLive(nvidiaKey);
     const live = candidates.filter((m) => !isInCooldown(nvidiaKey, m));
@@ -208,7 +218,7 @@ export async function resolveAiProviders(userId: string): Promise<AiProviderConf
       list.push({ provider: 'nvidia', apiKey: nvidiaKey, baseURL: NVIDIA_BASE_URL, model });
     }
   }
-  if (geminiKey) list.push({ provider: 'gemini', apiKey: geminiKey, baseURL: GEMINI_BASE_URL, model: GEMINI_MODEL });
+
   return list;
 }
 
