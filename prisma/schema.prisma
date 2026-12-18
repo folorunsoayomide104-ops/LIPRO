@@ -29,6 +29,7 @@ model User {
   paystackCustomerId String?
   lastLoginAt        DateTime?
   nvidiaApiKey       String?
+  geminiApiKey       String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -78,9 +79,6 @@ model Note {
   id        String   @id @default(cuid())
   title     String
   content   String
-  // Optional: a note (e.g. a revision guide generated from an uploaded
-  // document) isn't always tied to a formal course — SetNull rather than
-  // Cascade so deleting a course never destroys a student's own notes.
   courseId  String?
   course    Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
   userId    String
@@ -129,10 +127,6 @@ model Material {
   sizeBytes    Int
   status       String   @default("ready")
   text         String?
-  // Character offsets into `text` where each PDF page begins, so revision
-  // guides can be generated per real page. Empty for non-PDF sources and for
-  // materials ingested before this field existed — those fall back to
-  // synthetic section splitting (see lib/revision-guide-gen.ts).
   pageOffsets  Int[]    @default([])
   createdAt    DateTime @default(now())
 
@@ -158,13 +152,9 @@ model Flashcard {
   material   Material? @relation(fields: [materialId], references: [id], onDelete: SetNull)
   front      String
   back       String
-
-  // Lightweight review tracking (not full spaced-repetition scheduling —
-  // the landing page copy never promised that, just "Flashcards").
   timesSeen      Int       @default(0)
   timesCorrect   Int       @default(0)
   lastReviewedAt DateTime?
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -181,7 +171,7 @@ model DocumentChunk {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   chunkIndex Int
   content   String
-  embedding  Unsupported("vector(1536)") // pgvector 1536-dim embeddings
+  embedding  Unsupported("vector(1536)")
   createdAt DateTime @default(now())
 
   @@index([materialId])
@@ -196,27 +186,24 @@ model ExamSession {
   courseId    String?
   course      Course?   @relation(fields: [courseId], references: [id])
   mode        String
-  status      String    @default("in_progress") // in_progress | completed | abandoned
+  status      String    @default("in_progress")
   score       Float?
   totalPoints Float?
-  // LEGACY (schemaVersion 1 rows only): JSON-in-string. New attempts use ExamAnswer rows.
   answers     String?
   questionIds String?
   durationSec Int?
   startedAt   DateTime  @default(now())
   completedAt DateTime?
-
   materialId    String?
   material      Material? @relation(fields: [materialId], references: [id], onDelete: SetNull)
   sourceTitle   String?
   deadlineAt    DateTime?
   autoSubmitted Boolean   @default(false)
-  gradingStatus String    @default("none") // none | pending | grading | complete | degraded | failed
+  gradingStatus String    @default("none")
   gradedAt      DateTime?
   aiFeedback    String?
   lastSeenAt    DateTime?
-  schemaVersion Int       @default(2) // 1 = legacy JSON row, 2 = has ExamAnswer children
-
+  schemaVersion Int       @default(2)
   items ExamAnswer[]
 
   @@index([userId])
@@ -233,9 +220,6 @@ model ExamAnswer {
   questionId String?
   question   Question?   @relation(fields: [questionId], references: [id], onDelete: SetNull)
   orderIndex Int
-
-  // Snapshot of the question, taken when the attempt is created. Keeps the paper
-  // (and the graded result) intact even if the source question is later edited or deleted.
   type          String
   prompt        String
   optionsJson   String?
@@ -243,23 +227,19 @@ model ExamAnswer {
   points        Float     @default(1)
   correctAnswer String
   explanation   String?
-
   response   String?
   answeredAt DateTime?
-
   isGraded    Boolean  @default(false)
   isCorrect   Boolean?
   awarded     Float    @default(0)
-  gradeMethod String? // exact | ai | heuristic | override | ungraded
+  gradeMethod String?
   feedback    String?
   confidence  Float?
-  revealed    Boolean  @default(false) // practice mode: student used "Check answer"
-
+  revealed    Boolean  @default(false)
   overriddenBy String?
   overrider    User?     @relation("ExamAnswerOverrider", fields: [overriddenBy], references: [id])
   overrideNote String?
   overriddenAt DateTime?
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -302,7 +282,6 @@ model AiConversation {
   messages  String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
   materials AiConversationMaterial[]
 
   @@index([userId])
@@ -321,10 +300,6 @@ model AiConversationMaterial {
   @@index([materialId])
 }
 
-// Shared rate-limit counter, backed by Postgres rather than in-memory state
-// because Vercel serverless functions don't share memory across instances —
-// an in-process Map would reset per cold start and be invisible to sibling
-// instances handling concurrent requests, making it useless as a limiter.
 model RateLimitHit {
   id        String   @id @default(cuid())
   key       String
