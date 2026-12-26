@@ -6,8 +6,8 @@ import { generateEmbeddings } from '@/lib/embeddings';
 import { resolveNvidiaApiKey, AI_FEATURES_ENABLED } from '@/lib/ai';
 
 const EMBEDDING_DIMENSIONS = 1536;
-const TEXT_EXTENSIONS = /\\.(txt|md|markdown|csv)$/i;
-const IMAGE_EXTENSIONS = /\\.(jpe?g|png|gif|webp|bmp|tiff?|svg)$/i;
+const TEXT_EXTENSIONS = /\.(txt|md|markdown|csv)$/i;
+const IMAGE_EXTENSIONS = /\.(jpe?g|png|gif|webp|bmp|tiff?|svg)$/i;
 
 export interface MimeInfo {
   mimeType: string;
@@ -19,8 +19,8 @@ export interface MimeInfo {
 
 export function resolveMimeType(originalName: string, declaredMimeType: string | undefined, buffer: Buffer): MimeInfo {
   const declared = (declaredMimeType || '').toLowerCase();
-  const isPdf = /\\.pdf$/i.test(originalName) || declared === 'application/pdf' || buffer.subarray(0, 5).toString('latin1') === '%PDF-';
-  const isImage = !isPdf && (/^image\\//.test(declared) || IMAGE_EXTENSIONS.test(originalName));
+  const isPdf = /\.pdf$/i.test(originalName) || declared === 'application/pdf' || buffer.subarray(0, 5).toString('latin1') === '%PDF-';
+  const isImage = !isPdf && (/^image\//.test(declared) || IMAGE_EXTENSIONS.test(originalName));
   const isDocx = !isPdf && !isImage && (isDocxName(originalName) || declared === DOCX_MIME);
   const isTextLike = !isPdf && !isImage && !isDocx && (declared.startsWith('text/') || TEXT_EXTENSIONS.test(originalName));
   const mimeType = isPdf ? 'application/pdf' : isDocx ? DOCX_MIME : isImage ? (declared.startsWith('image/') ? declared : 'image/jpeg') : declared || 'text/plain';
