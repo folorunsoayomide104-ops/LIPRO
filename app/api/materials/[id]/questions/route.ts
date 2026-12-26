@@ -5,6 +5,7 @@ import { generateQuestionsFromText, packQuestionMeta, type QuestionFormat, type 
 import { resolveAiProviders, AI_FEATURES_ENABLED } from '@/lib/ai';
 import { pointsFor } from '@/lib/cbt/constants';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
+import { assertAiGenerationAllowed, clampQuestionCount } from '@/lib/subscription';
 
 export const maxDuration = 300;
 
@@ -38,7 +39,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
-  const genLimit = await checkRateLimit(`question-gen:${user.userId}`, 60 * 60 * 1000, 15);
+  // Plan limits (Free vs Premium) — this is how the app monetizes.
+  const planGate = await assertAiGenerationAllowed(user.userId);
+  if (!planGate.ok) return planGate.response;
+
+  // Extra safety against abuse (paid tiers still capped per hour).
+  const genLimit = await checkRateLimit(`question-gen:${user.userId}`, 60 * 60 * 1000, planGate.tier === 'FREE' ? 8 : 40);
   if (!genLimit.ok) return rateLimitResponse(genLimit);
 
   const { id } = await params;
@@ -57,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
   const requested = Math.max(Number(body?.count) || 2, 1);
-  const perFormatTarget = Math.min(requested, 100);
+  const perFormatTarget = clampQuestionCount(requested, planGate.maxQuestionsPerRun);
   const save = body?.save === true;
 
   if (!material.text || material.text.trim().length < 40) {
@@ -75,7 +81,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json(
       {
         error:
-          'No AI API key configured. Add your NVIDIA API key in Settings (or set NVIDIA_API_KEY / GEMINI_API_KEY on the server), then try again.',
+          'No AI API key configured. Add your Gemini (or other) API key in Settings, then try again.',
         code: 'NO_API_KEY',
       },
       { status: 422 }
@@ -89,12 +95,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     ),
   ]);
 
-  // Never persist demo/fallback questions as a real practice or exam set.
   if (result.usedFallback || result.questions.length === 0) {
     return NextResponse.json(
       {
         error:
-          'AI could not generate real exam questions from this document. Check that your NVIDIA API key in Settings is valid and has quota, then try again. (Demo/template questions are no longer saved.)',
+          'AI could not generate real exam questions from this document. Check that your API key in Settings is valid and has quota, then try again.',
         code: 'GENERATION_FAILED',
         usedFallback: true,
         providerTried: providers.map((p) => `${p.provider}:${p.model}`).slice(0, 4),
@@ -129,5 +134,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     count: generated.length,
     saved: save && savedIds.length === generated.length,
     usedFallback: false,
+    plan: planGate.tier,
   });
 }
