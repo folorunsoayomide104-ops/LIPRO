@@ -53,7 +53,17 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleProfile | 
         grant_type: 'authorization_code',
       }),
     });
-    if (!tokenRes.ok) return null;
+    if (!tokenRes.ok) {
+      const details = await tokenRes.text().catch(() => '');
+      // Keep OAuth diagnostics server-side. Never log the authorization code,
+      // client secret, access token, or full user profile.
+      console.error('[Google OAuth] Token exchange failed', {
+        status: tokenRes.status,
+        response: details.slice(0, 1000),
+        redirectUri: getGoogleRedirectUri(),
+      });
+      return null;
+    }
     const tokenData = await tokenRes.json();
     const accessToken = tokenData?.access_token;
     if (typeof accessToken !== 'string') return null;
@@ -61,7 +71,14 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleProfile | 
     const infoRes = await fetch(GOOGLE_USERINFO_URL, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if (!infoRes.ok) return null;
+    if (!infoRes.ok) {
+      const details = await infoRes.text().catch(() => '');
+      console.error('[Google OAuth] User profile request failed', {
+        status: infoRes.status,
+        response: details.slice(0, 1000),
+      });
+      return null;
+    }
     const info = await infoRes.json();
     if (typeof info?.sub !== 'string' || typeof info?.email !== 'string') return null;
 
@@ -71,7 +88,10 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleProfile | 
       fullName: typeof info.name === 'string' && info.name.trim() ? info.name : info.email.split('@')[0],
       emailVerified: !!info.email_verified,
     };
-  } catch {
+  } catch (error) {
+    console.error('[Google OAuth] Unexpected exchange error', {
+      message: error instanceof Error ? error.message : 'Unknown error',
+    });
     return null;
   }
 }
