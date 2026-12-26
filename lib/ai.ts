@@ -59,7 +59,7 @@ export const NVIDIA_MODEL_CHAIN =
 
 export const GEMINI_BASE_URL =
   process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai';
-export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 export const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
 export const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 export const ANTHROPIC_BASE_URL = process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com';
@@ -136,7 +136,7 @@ async function probeModel(apiKey: string, model: string): Promise<{ model: strin
       },
       PROBE_TIMEOUT_MS
     );
-    if (res.status === 404 || res.status === 410 || res.status === 401) return { model, ok: false };
+    if (!res.ok) return { model, ok: false };
     return { model, ok: true };
   } catch {
     return { model, ok: false };
