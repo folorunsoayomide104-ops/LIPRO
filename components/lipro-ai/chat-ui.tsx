@@ -287,18 +287,36 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
           setUploadProgress(`Uploading ${i + 1} of ${attached.length} — ${a.name}…`);
           const uploadController = new AbortController();
           const uploadTimeout = window.setTimeout(() => uploadController.abort(), 120_000);
-          let blob;
+          let uploadedUrl = '';
           try {
-            blob = await blobUpload(a.file.name, a.file, {
-              access: 'public',
-              handleUploadUrl: '/api/materials/upload',
-              clientPayload: JSON.stringify({ sizeBytes: a.file.size }),
-              multipart: a.file.size > 50 * 1024 * 1024,
-              abortSignal: uploadController.signal,
-              onUploadProgress: ({ percentage }) => {
-                setUploadProgress(`Uploading ${i + 1} of ${attached.length} — ${a.name} (${Math.round(percentage)}%)…`);
-              },
-            });
+            if (a.file.size <= 4 * 1024 * 1024) {
+              // Small files use a same-origin server upload. This avoids a stalled
+              // browser-to-Blob token handoff on mobile connections.
+              const formData = new FormData();
+              formData.append('file', a.file);
+              const response = await fetch('/api/materials/upload-proxy', {
+                method: 'POST',
+                body: formData,
+                signal: uploadController.signal,
+              });
+              const data = await response.json().catch(() => null);
+              if (!response.ok || !data?.url) {
+                throw new Error(data?.error || `Could not upload ${a.name}.`);
+              }
+              uploadedUrl = data.url;
+            } else {
+              const blob = await blobUpload(a.file.name, a.file, {
+                access: 'public',
+                handleUploadUrl: '/api/materials/upload',
+                clientPayload: JSON.stringify({ sizeBytes: a.file.size }),
+                multipart: a.file.size > 50 * 1024 * 1024,
+                abortSignal: uploadController.signal,
+                onUploadProgress: ({ percentage }) => {
+                  setUploadProgress(`Uploading ${i + 1} of ${attached.length} — ${a.name} (${Math.round(percentage)}%)…`);
+                },
+              });
+              uploadedUrl = blob.url;
+            }
           } catch (uploadError: any) {
             if (uploadController.signal.aborted) {
               throw new Error(`Upload timed out while sending ${a.name}. Check your connection and try again.`);
@@ -307,7 +325,7 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
           } finally {
             window.clearTimeout(uploadTimeout);
           }
-          blobUrls.push({ url: blob.url, name: a.file.name });
+          blobUrls.push({ url: uploadedUrl, name: a.file.name });
         }
         setUploadProgress('');
         setUploading(false);
