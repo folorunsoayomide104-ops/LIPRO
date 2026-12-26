@@ -5,6 +5,9 @@ import type { AiProviderConfig } from '@/lib/ai';
 
 function providerLabel(cfg: AiProviderConfig): string {
   if (cfg.provider === 'gemini') return 'Gemini';
+  if (cfg.provider === 'openai') return 'OpenAI';
+  if (cfg.provider === 'anthropic') return 'Claude';
+  if (cfg.provider === 'xai') return 'Grok';
   return 'NVIDIA NIM';
 }
 
@@ -149,7 +152,6 @@ export function extractJsonArray(raw: string, forcedType?: QuestionFormat): Gene
             if (options[idx]) answer = options[idx]!;
           }
         }
-        // Pad / trim to 4 options
         while (options.length < 4) options.push(`Option ${options.length + 1}`);
         options = options.slice(0, 4);
       }
@@ -168,7 +170,6 @@ export function extractJsonArray(raw: string, forcedType?: QuestionFormat): Gene
 }
 
 export function fallbackGenerate(text: string, formats: QuestionFormat[], countPerFormat: number): GeneratedQuestion[] {
-  // Last-resort only. Prefer empty over convincing junk when the UI can show an error.
   const sentences = text
     .split(/[.\n]+/)
     .map((s) => s.replace(/\s+/g, ' ').trim())
@@ -190,7 +191,7 @@ export function fallbackGenerate(text: string, formats: QuestionFormat[], countP
             'Insufficient information in the notes',
           ],
           answer: sentence.slice(0, 100),
-          explanation: '[demo] AI generation unavailable — add a working NVIDIA API key in Settings.',
+          explanation: '[demo] AI generation unavailable — add a working API key in Settings.',
           difficulty: 'medium',
           topic,
         });
@@ -200,7 +201,7 @@ export function fallbackGenerate(text: string, formats: QuestionFormat[], countP
           question: sentence.endsWith('.') ? sentence : `${sentence}.`,
           options: ['True', 'False'],
           answer: 'True',
-          explanation: '[demo] AI generation unavailable — add a working NVIDIA API key in Settings.',
+          explanation: '[demo] AI generation unavailable — add a working API key in Settings.',
           difficulty: 'easy',
           topic,
         });
@@ -212,7 +213,7 @@ export function fallbackGenerate(text: string, formats: QuestionFormat[], countP
           question: sentence.replace(blank, '___'),
           options: null,
           answer: blank,
-          explanation: '[demo] AI generation unavailable — add a working NVIDIA API key in Settings.',
+          explanation: '[demo] AI generation unavailable — add a working API key in Settings.',
           difficulty: 'medium',
           topic,
         });
@@ -222,7 +223,7 @@ export function fallbackGenerate(text: string, formats: QuestionFormat[], countP
           question: `Summarise the key point from this part of the material.`,
           options: null,
           answer: sentence,
-          explanation: '[demo] AI generation unavailable — add a working NVIDIA API key in Settings.',
+          explanation: '[demo] AI generation unavailable — add a working API key in Settings.',
           difficulty: 'medium',
           topic,
         });
@@ -252,6 +253,7 @@ async function generateBatch(
     maxTokens: maxTokensFor(cfg, count),
     timeoutMs: 60000,
     retries,
+    ...(cfg.provider === 'gemini' ? { reasoningEffort: 'none' as const } : {}),
   });
   return extractJsonArray(content, format);
 }
@@ -285,14 +287,12 @@ export async function generateQuestionsFromText(
     const cfg = candidates[i]!;
     const retries = i === candidates.length - 1 ? 2 : 1;
     try {
-      // Ask a bit more than needed; models often under-deliver
       const ask = Math.min(countPerFormat + 2, Math.max(countPerFormat, 6));
       for (const fmt of targets) {
         if (all.filter((q) => q.type === fmt).length >= countPerFormat) continue;
         const need = countPerFormat - all.filter((q) => q.type === fmt).length;
         const batch = await generateBatch(text, fmt, Math.max(need, ask), cfg, retries);
         all.push(...batch);
-        // Dedupe by question text
         const seen = new Set<string>();
         all = all.filter((q) => {
           const k = q.question.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -302,7 +302,6 @@ export async function generateQuestionsFromText(
         });
       }
       if (all.length >= Math.ceil(targetTotal * 0.6)) {
-        // Good enough — pad per format if slightly short by another smaller ask
         for (const fmt of targets) {
           const have = all.filter((q) => q.type === fmt).length;
           if (have < countPerFormat) {
@@ -310,7 +309,7 @@ export async function generateQuestionsFromText(
               const extra = await generateBatch(text, fmt, countPerFormat - have + 1, cfg, 1);
               all.push(...extra);
             } catch {
-              /* ignore top-up failure */
+              /* ignore */
             }
           }
         }
@@ -322,10 +321,7 @@ export async function generateQuestionsFromText(
           return true;
         });
         if (all.length > 0) {
-          return {
-            questions: all.slice(0, targetTotal),
-            usedFallback: false,
-          };
+          return { questions: all.slice(0, targetTotal), usedFallback: false };
         }
       }
     } catch (err: any) {
