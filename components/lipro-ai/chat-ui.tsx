@@ -272,8 +272,8 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
     };
 
     const attachedSnapshot = attached;
-    let clearedAttachments = false;
     const controller = new AbortController();
+    const chatTimeout = window.setTimeout(() => controller.abort(), 150_000);
     abortRef.current = controller;
     let assistant = '';
     let streamConversationId = conversationId;
@@ -338,8 +338,6 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
       } else {
         body = JSON.stringify({ message: text, conversationId, stream: true });
       }
-      setAttached([]);
-      clearedAttachments = true;
       const res = await fetch('/api/lipro-ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -362,6 +360,7 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
           setActiveId(data.conversationId);
         }
         confirmAttached(data.materialIds || [], data.failedFiles);
+        setAttached([]);
         setFallback(!!data.fallback);
         refreshList();
         return;
@@ -407,15 +406,19 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
         setActiveId(streamConversationId);
       }
       refreshList();
+      setAttached([]);
     } catch (err: any) {
       if (err?.name === 'AbortError') {
+        setUploading(false);
+        setUploadProgress('');
+        if (hasFiles) setAttachError('LIPRO AI took too long to respond. Your file is still attached — please try again.');
+        appendReply('LIPRO AI took too long to respond. Please try again. Your message and attachment have been kept. ', true);
         return;
       }
       setUploading(false);
       setUploadProgress('');
       if (hasFiles) {
         setAttachError(err?.message || 'Could not upload your file(s). Please try again.');
-        if (clearedAttachments) setAttached(attachedSnapshot);
       }
 
       // The server persists the completed answer before closing the stream.
@@ -444,6 +447,7 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
         appendReply('Sorry, something went wrong. Try again.', true);
       }
     } finally {
+      window.clearTimeout(chatTimeout);
       setLoading(false);
       abortRef.current = null;
     }
