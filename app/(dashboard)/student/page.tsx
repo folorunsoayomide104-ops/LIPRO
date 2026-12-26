@@ -441,7 +441,7 @@ export default async function StudentDashboard() {
 
           {notices.length === 0 ? (
             <p className="rounded-xl border border-dashed border-studio-border-strong px-4 py-8 text-center text-sm text-studio-subtle">
-              You're all caught up — no notices yet.
+              You&apos;re all caught up — no notices yet.
             </p>
           ) : (
             <div className="space-y-2">
@@ -474,7 +474,7 @@ export default async function StudentDashboard() {
             <h2 className="mt-1 font-studio-display text-xl tracking-tight text-studio-fg">
               Recent notes
             </h2>
-            <p className="mt-1 text-sm text-studio-muted">Notes you've created or updated</p>
+            <p className="mt-1 text-sm text-studio-muted">Notes you&apos;ve created or updated</p>
           </div>
           <Link
             href="/notes"
