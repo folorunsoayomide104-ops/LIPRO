@@ -271,7 +271,6 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
       });
     };
 
-    const attachedSnapshot = attached;
     const controller = new AbortController();
     const chatTimeout = window.setTimeout(() => controller.abort(), 150_000);
     abortRef.current = controller;
