@@ -5,7 +5,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { ProfileEditor } from '@/components/dashboard/profile-editor';
 import { ApiKeyEditor } from '@/components/dashboard/api-key-editor';
 import { SignOutButton } from '@/components/dashboard/sign-out-button';
-import { maskApiKey } from '@/lib/ai';
+import { maskApiKey, ensureAiKeyColumns } from '@/lib/ai';
 
 function formatDate(d: Date) {
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -14,6 +14,8 @@ function formatDate(d: Date) {
 export default async function SettingsPage() {
   const session = await getSession();
   if (!session) redirect('/login');
+
+  await ensureAiKeyColumns();
 
   const u = await prisma.user.findUnique({
     where: { id: session.userId },
@@ -27,6 +29,9 @@ export default async function SettingsPage() {
       walletBalance: true,
       nvidiaApiKey: true,
       geminiApiKey: true,
+      openaiApiKey: true,
+      anthropicApiKey: true,
+      xaiApiKey: true,
       university: true,
       faculty: true,
       department: true,
@@ -77,30 +82,16 @@ export default async function SettingsPage() {
         </section>
 
         <section className="rounded-xl bg-studio-surface p-5 shadow-studio-border">
-          <h2 className="font-studio-display text-xl tracking-tight text-studio-fg">AI — Gemini (recommended)</h2>
+          <h2 className="font-studio-display text-xl tracking-tight text-studio-fg">AI API keys</h2>
           <p className="mt-1 text-sm text-studio-muted">
-            Best for CourseVault-style quizzes and study tools. Add your key here — nothing is required on Vercel.
+            Add any key below. The app tries them in order: Gemini → ChatGPT → Grok → Claude → NVIDIA. Keys stay on your account only.
           </p>
-          <div className="mt-5">
-            <ApiKeyEditor
-              provider="gemini"
-              hasKey={!!u.geminiApiKey}
-              masked={u.geminiApiKey ? maskApiKey(u.geminiApiKey) : null}
-            />
-          </div>
-        </section>
-
-        <section className="rounded-xl bg-studio-surface p-5 shadow-studio-border">
-          <h2 className="font-studio-display text-xl tracking-tight text-studio-fg">AI — NVIDIA NIM (backup)</h2>
-          <p className="mt-1 text-sm text-studio-muted">
-            Optional. Used if Gemini is not set or fails.
-          </p>
-          <div className="mt-5">
-            <ApiKeyEditor
-              provider="nvidia"
-              hasKey={!!u.nvidiaApiKey}
-              masked={u.nvidiaApiKey ? maskApiKey(u.nvidiaApiKey) : null}
-            />
+          <div className="mt-6 flex flex-col gap-8">
+            <ApiKeyEditor provider="gemini" hasKey={!!u.geminiApiKey} masked={u.geminiApiKey ? maskApiKey(u.geminiApiKey) : null} />
+            <ApiKeyEditor provider="openai" hasKey={!!u.openaiApiKey} masked={u.openaiApiKey ? maskApiKey(u.openaiApiKey) : null} />
+            <ApiKeyEditor provider="xai" hasKey={!!u.xaiApiKey} masked={u.xaiApiKey ? maskApiKey(u.xaiApiKey) : null} />
+            <ApiKeyEditor provider="anthropic" hasKey={!!u.anthropicApiKey} masked={u.anthropicApiKey ? maskApiKey(u.anthropicApiKey) : null} />
+            <ApiKeyEditor provider="nvidia" hasKey={!!u.nvidiaApiKey} masked={u.nvidiaApiKey ? maskApiKey(u.nvidiaApiKey) : null} />
           </div>
         </section>
 

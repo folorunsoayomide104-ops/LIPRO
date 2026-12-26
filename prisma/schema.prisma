@@ -30,6 +30,9 @@ model User {
   lastLoginAt        DateTime?
   nvidiaApiKey       String?
   geminiApiKey       String?
+  openaiApiKey       String?
+  anthropicApiKey    String?
+  xaiApiKey          String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

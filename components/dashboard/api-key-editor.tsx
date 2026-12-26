@@ -2,24 +2,43 @@
 import { useState } from 'react';
 import { KeyRound, CheckCircle2, Loader2, Trash2, ExternalLink } from 'lucide-react';
 
-type Provider = 'nvidia' | 'gemini';
+export type ApiKeyProvider = 'nvidia' | 'gemini' | 'openai' | 'anthropic' | 'xai';
 
 const META: Record<
-  Provider,
+  ApiKeyProvider,
   { title: string; blurb: string; placeholder: string; docsLabel: string; docsHref: string }
 > = {
   gemini: {
     title: 'Google Gemini API key',
-    blurb:
-      'Preferred for quizzes, flashcards, and PDF study tools (CourseVault-style). Get a free key from Google AI Studio — stored only on your account.',
+    blurb: 'Strong for quizzes and long PDFs. Free tier available from Google AI Studio.',
     placeholder: 'Paste Gemini API key (AIza…)',
-    docsLabel: 'Get a free Gemini key',
+    docsLabel: 'Get a Gemini key',
     docsHref: 'https://aistudio.google.com/apikey',
+  },
+  openai: {
+    title: 'ChatGPT (OpenAI) API key',
+    blurb: 'Use GPT models for question generation and study tools. Billed on your OpenAI account.',
+    placeholder: 'Paste OpenAI API key (sk-…)',
+    docsLabel: 'Get an OpenAI key',
+    docsHref: 'https://platform.openai.com/api-keys',
+  },
+  anthropic: {
+    title: 'Claude (Anthropic) API key',
+    blurb: 'Claude models for high-quality exam questions and explanations.',
+    placeholder: 'Paste Anthropic API key (sk-ant-…)',
+    docsLabel: 'Get a Claude key',
+    docsHref: 'https://console.anthropic.com/settings/keys',
+  },
+  xai: {
+    title: 'Grok (xAI) API key',
+    blurb: 'Grok models via the xAI API. Billed on your xAI account.',
+    placeholder: 'Paste xAI API key',
+    docsLabel: 'Get a Grok / xAI key',
+    docsHref: 'https://console.x.ai/',
   },
   nvidia: {
     title: 'NVIDIA NIM API key',
-    blurb:
-      'Optional backup. Used if Gemini is missing or fails. Stored on your account and only used for your requests.',
+    blurb: 'Optional backup provider. Used if the others are missing or fail.',
     placeholder: 'Paste NVIDIA NIM API key',
     docsLabel: 'Get an NVIDIA NIM key',
     docsHref: 'https://build.nvidia.com/',
@@ -31,7 +50,7 @@ export function ApiKeyEditor({
   hasKey,
   masked,
 }: {
-  provider?: Provider;
+  provider?: ApiKeyProvider;
   hasKey: boolean;
   masked?: string | null;
 }) {
@@ -48,10 +67,7 @@ export function ApiKeyEditor({
     setError('');
     setStatus('idle');
     try {
-      const body =
-        action === 'clear'
-          ? { action: 'clear', provider }
-          : { apiKey: value, provider };
+      const body = action === 'clear' ? { action: 'clear', provider } : { apiKey: value, provider };
       const res = await fetch('/api/settings/api-key', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
