@@ -322,6 +322,12 @@ async function handleStream(
           // touch it (streaming replies aren't corrected retroactively, see
           // runLiproAiPipeline), result.reply already equals attemptText.
           finalText = result.reply || attemptText;
+          // Some fast-path pipeline responses return a complete reply without
+          // invoking onDelta. Send that final text so the client never receives
+          // an empty successful stream.
+          if (!streamedAny && finalText.trim()) {
+            controller.enqueue(encoder2.encode(`data: ${JSON.stringify({ text: finalText })}\\n\\n`));
+          }
           outcome = 'success';
           console.log(`[LIPRO_AI_TIMING] provider ${cfg.model} succeeded, total elapsed +${Date.now() - tRequestStart}ms (this attempt: ${Date.now() - tAttemptStart}ms)`);
           break;
