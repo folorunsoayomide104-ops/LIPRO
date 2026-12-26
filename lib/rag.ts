@@ -3,35 +3,50 @@ import { generateEmbedding } from '@/lib/embeddings';
 
 export type ChunkResult = { id: string; content: string; chunkIndex: number };
 
+async function fetchLexicalChunks(userId: string, query: string, limit: number): Promise<ChunkResult[]> {
+  const terms = query.trim().split(/\\s+/).filter(Boolean).slice(0, 12);
+  if (terms.length === 0) return [];
+  const rows = await prisma.$queryRaw<Array<{ id: string; content: string; chunkIndex: number }>>`
+    SELECT id, content, "chunkIndex"
+    FROM "DocumentChunk"
+    WHERE "userId" = ${userId}
+      AND to_tsvector('english', content) @@ plainto_tsquery('english', ${terms.join(' ')})
+    ORDER BY ts_rank(to_tsvector('english', content), plainto_tsquery('english', ${terms.join(' ')})) DESC
+    LIMIT ${limit}
+  `;
+  return rows;
+}
+
 export async function fetchRelevantChunks(userId: string, query: string, limit: number = 5): Promise<ChunkResult[]> {
   try {
     const queryEmbedding = Array.from(await generateEmbedding(query, userId, 'query'));
-    if (queryEmbedding.every((v) => v === 0)) return [];
-    // pgvector's text input format is a bracketed literal like '[1,2,3]' cast
-    // to ::vector — NOT Postgres's ARRAY[] constructor. The previous version
-    // joined all floats into one string and wrapped it in ARRAY[...], which
-    // Prisma bound as a single parameter — producing a one-element text[]
-    // ("cannot cast type text[] to vector"), not a real vector. This always
-    // failed whenever a real embedding was generated; the try/catch below
-    // silently swallowed it and returned no results instead of crashing.
+    if (queryEmbedding.every((v) => v === 0)) {
+      return fetchLexicalChunks(userId, query, limit);
+    }
+
     const vectorLiteral = `[${queryEmbedding.map((v) => v.toFixed(6)).join(',')}]`;
-    const rows = await prisma.$queryRaw<
-      Array<{ id: string; content: string; chunkIndex: number; materialId: string }>
-    >`
-      SELECT id, content, "chunkIndex", "materialId"
+    const rows = await prisma.$queryRaw<Array<{ id: string; content: string; chunkIndex: number }>>`
+      SELECT id, content, "chunkIndex"
       FROM "DocumentChunk"
       WHERE "userId" = ${userId}
+        AND vector_norm("embedding") > 0
       ORDER BY "embedding" <=> ${vectorLiteral}::vector
       LIMIT ${limit}
     `;
-    return rows.map((r) => ({ id: r.id, content: r.content, chunkIndex: r.chunkIndex }));
+    if (rows.length === 0) return fetchLexicalChunks(userId, query, limit);
+    return rows;
   } catch (err: any) {
-    console.error('Semantic retrieval failed:', err?.message || err);
-    return [];
+    console.error('Semantic retrieval failed; using lexical retrieval:', err?.message || err);
+    try {
+      return await fetchLexicalChunks(userId, query, limit);
+    } catch (fallbackErr: any) {
+      console.error('Lexical retrieval failed:', fallbackErr?.message || fallbackErr);
+      return [];
+    }
   }
 }
 
 export function buildRagContext(chunks: ChunkResult[]): string {
   if (chunks.length === 0) return '';
-  return chunks.map((c) => `[Chunk ${c.chunkIndex}]\n${c.content}`).join('\n\n---\n\n');
+  return chunks.map((c) => `[Chunk ${c.chunkIndex}]\\n${c.content}`).join('\\n\\n---\\n\\n');
 }

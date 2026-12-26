@@ -275,6 +275,8 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
     let clearedAttachments = false;
     const controller = new AbortController();
     abortRef.current = controller;
+    let assistant = '';
+    let streamConversationId = conversationId;
     try {
       let body;
       if (attached.length > 0) {
@@ -336,9 +338,6 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let assistant = '';
-      let streamConversationId = conversationId;
-
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -384,7 +383,32 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
         setAttachError(err?.message || 'Could not upload your file(s). Please try again.');
         if (clearedAttachments) setAttached(attachedSnapshot);
       }
-      appendReply('Sorry, something went wrong. Try again.', true);
+
+      // The server persists the completed answer before closing the stream.
+      // If the browser loses the stream connection, recover the saved reply
+      // instead of showing a false failure that disappears after refresh.
+      let recovered = false;
+      if (streamConversationId) {
+        try {
+          const savedRes = await fetch(`/api/lipro-ai/conversations/${streamConversationId}`);
+          if (savedRes.ok) {
+            const saved = await savedRes.json();
+            const savedMessages = Array.isArray(saved.messages) ? saved.messages : [];
+            const lastMessage = savedMessages[savedMessages.length - 1];
+            if (lastMessage?.role === 'assistant' && typeof lastMessage.content === 'string' && lastMessage.content.trim()) {
+              setMessages(savedMessages);
+              setConversationId(saved.id);
+              setActiveId(saved.id);
+              setDocs(saved.materials ?? []);
+              refreshList();
+              recovered = true;
+            }
+          }
+        } catch { /* retain the visible partial response or show the error below */ }
+      }
+      if (!recovered && !assistant.trim()) {
+        appendReply('Sorry, something went wrong. Try again.', true);
+      }
     } finally {
       setLoading(false);
       abortRef.current = null;
