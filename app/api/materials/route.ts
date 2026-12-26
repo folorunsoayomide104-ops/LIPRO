@@ -67,15 +67,31 @@ export async function POST(req: Request) {
     }
 
     try {
-      const material = await ingestMaterial({
+      const blobResponse = await fetch(blobUrl);
+      if (!blobResponse.ok) {
+        return NextResponse.json({ error: 'Could not retrieve the uploaded file' }, { status: 502 });
+      }
+      const fileBuffer = Buffer.from(await blobResponse.arrayBuffer());
+      if (fileBuffer.length > MAX_UPLOAD_BYTES) {
+        return NextResponse.json({ error: 'File is too large' }, { status: 413 });
+      }
+
+      const result = await ingestMaterial({
         userId: user.userId,
-        blobUrl,
+        buffer: fileBuffer,
         originalName: originalName || 'document',
-        mimeType: mimeType || 'application/octet-stream',
-        sizeBytes: sizeBytes || 0,
+        declaredMimeType: mimeType || 'application/octet-stream',
         courseId: courseId || null,
       });
-      return NextResponse.json(shapeResponse(material));
+      if (result.ok === false) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+
+      return NextResponse.json({
+        material: shapeResponse(result.material),
+        chunkCount: result.chunkCount,
+        embeddedChunkCount: result.embeddedChunkCount,
+      });
     } catch (err: any) {
       console.error('Material ingest failed:', err?.message || err);
       return NextResponse.json({ error: err?.message || 'Upload failed' }, { status: 500 });
