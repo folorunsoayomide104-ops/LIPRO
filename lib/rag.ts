@@ -29,15 +29,11 @@ export async function fetchRelevantChunks(userId: string, query: string, limit: 
       SELECT id, content, "chunkIndex"
       FROM "DocumentChunk"
       WHERE "userId" = ${userId}
+        AND vector_norm("embedding") > 0
       ORDER BY "embedding" <=> ${vectorLiteral}::vector
       LIMIT ${limit}
     `;
-    // Old rows may have placeholder vectors from a period when the embedding
-    // provider was unavailable. Prefer lexical search rather than returning
-    // arbitrary zero-vector matches.
-    if (rows.every((row) => row.content.length === 0)) {
-      return fetchLexicalChunks(userId, query, limit);
-    }
+    if (rows.length === 0) return fetchLexicalChunks(userId, query, limit);
     return rows;
   } catch (err: any) {
     console.error('Semantic retrieval failed; using lexical retrieval:', err?.message || err);
