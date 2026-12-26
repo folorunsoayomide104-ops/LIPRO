@@ -1,11 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { guard } from '@/lib/api-guard';
-import { canAccess } from '@/lib/auth';
 import { MAX_UPLOAD_BYTES } from '@/lib/pdf';
 import { ingestMaterial, type IngestedMaterial } from '@/lib/materials/ingest';
 import { isTrustedBlobUrl } from '@/lib/blob-url';
-import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
 import { assertUploadAllowed } from '@/lib/subscription';
 
 export const maxDuration = 300;
@@ -51,7 +49,7 @@ export async function POST(req: Request) {
 
   // Plan limits: Free gets a few uploads/day; Premium/Ultimate get more.
   const uploadGate = await assertUploadAllowed(user.userId);
-  if (!uploadGate.ok) return uploadGate.response;
+  if (uploadGate.ok === false) return uploadGate.response;
 
   const contentType = req.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
@@ -67,15 +65,31 @@ export async function POST(req: Request) {
     }
 
     try {
-      const material = await ingestMaterial({
+      const blobResponse = await fetch(blobUrl);
+      if (!blobResponse.ok) {
+        return NextResponse.json({ error: 'Could not retrieve the uploaded file' }, { status: 502 });
+      }
+      const fileBuffer = Buffer.from(await blobResponse.arrayBuffer());
+      if (fileBuffer.length > MAX_UPLOAD_BYTES) {
+        return NextResponse.json({ error: 'File is too large' }, { status: 413 });
+      }
+
+      const result = await ingestMaterial({
         userId: user.userId,
-        blobUrl,
+        buffer: fileBuffer,
         originalName: originalName || 'document',
-        mimeType: mimeType || 'application/octet-stream',
-        sizeBytes: sizeBytes || 0,
+        declaredMimeType: mimeType || 'application/octet-stream',
         courseId: courseId || null,
       });
-      return NextResponse.json(shapeResponse(material));
+      if (result.ok === false) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+
+      return NextResponse.json({
+        material: shapeResponse(result.material),
+        chunkCount: result.chunkCount,
+        embeddedChunkCount: result.embeddedChunkCount,
+      });
     } catch (err: any) {
       console.error('Material ingest failed:', err?.message || err);
       return NextResponse.json({ error: err?.message || 'Upload failed' }, { status: 500 });

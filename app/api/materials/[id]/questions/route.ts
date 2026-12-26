@@ -41,7 +41,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   // Plan limits (Free vs Premium) — this is how the app monetizes.
   const planGate = await assertAiGenerationAllowed(user.userId);
-  if (!planGate.ok) return planGate.response;
+  if (planGate.ok === false) return planGate.response;
 
   // Extra safety against abuse (paid tiers still capped per hour).
   const genLimit = await checkRateLimit(`question-gen:${user.userId}`, 60 * 60 * 1000, planGate.tier === 'FREE' ? 8 : 40);

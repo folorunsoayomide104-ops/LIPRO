@@ -31,7 +31,7 @@ export default async function LecturerWorkspacePage() {
         <BookOpen className="mx-auto h-8 w-8 text-studio-subtle" />
         <h1 className="font-studio-display text-2xl text-studio-fg">Teaching overview</h1>
         <p className="text-sm text-studio-muted">
-          You don't own any courses yet. CBT pack invites are managed from the admin dashboard.
+          You don&apos;t own any courses yet. CBT pack invites are managed from the admin dashboard.
         </p>
         <Link
           href="/courses"

@@ -133,12 +133,11 @@ async function reason(input: PipelineInput, plan: TaskPlan): Promise<{ content: 
     label: labelFor(provider, 'reasoning'),
     messages: buildReasoningMessages(input, plan),
     tools,
-    executeTool: executor,
+    execute: executor,
     temperature: isChitchat ? 0.6 : 0.4,
     maxTokens: isChitchat ? 350 : isSimple ? 900 : 1400,
-    maxIterations: isChitchat ? 1 : isSimple && tools.length <= 4 ? 1 : 3,
+    maxTurns: isChitchat ? 1 : isSimple && tools.length <= 4 ? 1 : 3,
     timeoutMs: isSimple ? 25000 : 40000,
-    onDelta,
   });
   return { content: result.content, usedTools: executor.calls };
 }

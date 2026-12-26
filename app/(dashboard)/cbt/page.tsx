@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { StartExamButton } from '@/components/cbt/start-exam-button';
 import { CoursePackButton } from '@/components/cbt/course-pack-button';
-import { PdfExamCreator } from '@/components/cbt/pdf-exam-creator';
+import PdfExamCreator from '@/components/cbt/pdf-exam-creator';
 import { WeakTopicDrill } from '@/components/cbt/weak-topic-drill';
 import { DueReview } from '@/components/cbt/due-review';
 import { getWeakTopics } from '@/lib/weak-topics';
@@ -100,7 +100,7 @@ export default async function CbtIndexPage() {
             <h2 className="mt-1 font-studio-display text-xl tracking-tight text-studio-fg">Practice or exam from a document</h2>
             <p className="mt-1 text-sm leading-relaxed text-studio-muted">Upload a PDF, choose a question format, then practice with instant feedback or start a timed exam.</p>
             <div className="mt-5 min-w-0">
-              <PdfExamCreator materials={docs} />
+              <PdfExamCreator />
             </div>
           </section>
           <section className="min-w-0 rounded-xl bg-studio-surface p-4 shadow-studio-border sm:p-5 studio-rise studio-rise-delay-2">

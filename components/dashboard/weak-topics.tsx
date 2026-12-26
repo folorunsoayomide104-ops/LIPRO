@@ -7,7 +7,7 @@ import { AlertTriangle, FileText, GraduationCap } from 'lucide-react'
 export type WeakTopicItem = {
   key: string
   label: string
-  kind: 'course' | 'material'
+  kind: 'course' | 'material' | 'concept'
   accuracyPct: number
   answered: number
 }
