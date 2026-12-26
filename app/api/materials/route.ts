@@ -1,11 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { guard } from '@/lib/api-guard';
-import { canAccess } from '@/lib/auth';
 import { MAX_UPLOAD_BYTES } from '@/lib/pdf';
 import { ingestMaterial, type IngestedMaterial } from '@/lib/materials/ingest';
 import { isTrustedBlobUrl } from '@/lib/blob-url';
-import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
 import { assertUploadAllowed } from '@/lib/subscription';
 
 export const maxDuration = 300;
@@ -51,7 +49,7 @@ export async function POST(req: Request) {
 
   // Plan limits: Free gets a few uploads/day; Premium/Ultimate get more.
   const uploadGate = await assertUploadAllowed(user.userId);
-  if (!uploadGate.ok) return uploadGate.response;
+  if (uploadGate.ok === false) return uploadGate.response;
 
   const contentType = req.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
