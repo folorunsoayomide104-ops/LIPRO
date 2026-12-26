@@ -12,7 +12,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!ok || !user) return response!;
 
   const flashGate = await assertFlashcardGenerationAllowed(user.userId);
-  if (!flashGate.ok) return flashGate.response;
+  if (flashGate.ok === false) return flashGate.response;
 
   if (!AI_FEATURES_ENABLED) {
     return NextResponse.json(
