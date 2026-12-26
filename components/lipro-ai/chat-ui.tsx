@@ -285,12 +285,28 @@ export function ChatUI({ initialConversations, initialMessages }: { initialConve
         for (let i = 0; i < attached.length; i++) {
           const a = attached[i];
           setUploadProgress(`Uploading ${i + 1} of ${attached.length} — ${a.name}…`);
-          const blob = await blobUpload(a.file.name, a.file, {
-            access: 'public',
-            handleUploadUrl: '/api/materials/upload',
-            clientPayload: JSON.stringify({ sizeBytes: a.file.size }),
-            multipart: a.file.size > 50 * 1024 * 1024,
-          });
+          const uploadController = new AbortController();
+          const uploadTimeout = window.setTimeout(() => uploadController.abort(), 120_000);
+          let blob;
+          try {
+            blob = await blobUpload(a.file.name, a.file, {
+              access: 'public',
+              handleUploadUrl: '/api/materials/upload',
+              clientPayload: JSON.stringify({ sizeBytes: a.file.size }),
+              multipart: a.file.size > 50 * 1024 * 1024,
+              abortSignal: uploadController.signal,
+              onUploadProgress: ({ percentage }) => {
+                setUploadProgress(`Uploading ${i + 1} of ${attached.length} — ${a.name} (${Math.round(percentage)}%)…`);
+              },
+            });
+          } catch (uploadError: any) {
+            if (uploadController.signal.aborted) {
+              throw new Error(`Upload timed out while sending ${a.name}. Check your connection and try again.`);
+            }
+            throw uploadError;
+          } finally {
+            window.clearTimeout(uploadTimeout);
+          }
           blobUrls.push({ url: blob.url, name: a.file.name });
         }
         setUploadProgress('');
