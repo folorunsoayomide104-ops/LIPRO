@@ -37,7 +37,7 @@ export interface GeneratedQuestion {
 
 export function packQuestionMeta(explanation: string, difficulty: QuestionDifficulty, topic: string): string {
   const meta = JSON.stringify({ d: difficulty, t: topic.slice(0, 80) });
-  const body = explanation.replace(/^\u00a7META\u00a7.*?\u00a7\u00a7\s*/s, '').trim();
+  const body = explanation.replace(/^\u00a7META\u00a7[\s\S]*?\u00a7\u00a7\s*/, '').trim();
   return `§META§${meta}§§ ${body}`.trim();
 }
 
