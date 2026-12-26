@@ -138,7 +138,6 @@ async function reason(input: PipelineInput, plan: TaskPlan): Promise<{ content: 
     maxTokens: isChitchat ? 350 : isSimple ? 900 : 1400,
     maxTurns: isChitchat ? 1 : isSimple && tools.length <= 4 ? 1 : 3,
     timeoutMs: isSimple ? 25000 : 40000,
-    onDelta,
   });
   return { content: result.content, usedTools: executor.calls };
 }
