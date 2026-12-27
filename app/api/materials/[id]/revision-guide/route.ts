@@ -3,12 +3,16 @@ import { prisma } from '@/lib/prisma';
 import { guard } from '@/lib/api-guard';
 import { resolveAiProviders, AI_FEATURES_ENABLED } from '@/lib/ai';
 import { generateRevisionGuide, assembleGuideMarkdown, type GeneratedGuidePage } from '@/lib/revision-guide-gen';
+import { assertAiGenerationAllowed } from '@/lib/subscription';
 
 export const maxDuration = 300;
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { ok, user, response } = await guard();
   if (!ok || !user) return response!;
+
+  const planGate = await assertAiGenerationAllowed(user.userId);
+  if (planGate.ok === false) return planGate.response;
 
   if (!AI_FEATURES_ENABLED) {
     return NextResponse.json(
