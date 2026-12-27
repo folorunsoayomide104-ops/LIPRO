@@ -38,6 +38,7 @@ export async function generateEmbedding(text: string, userId: string, inputType:
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({ model, input: text, input_type: inputType }),
+    signal: AbortSignal.timeout(8_000),
   });
 
   if (!res.ok) {
