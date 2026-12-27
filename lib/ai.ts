@@ -6,7 +6,7 @@ export async function resolveNvidiaApiKey(userId: string): Promise<string> {
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { nvidiaApiKey: true } });
   const saved = u?.nvidiaApiKey?.trim();
   if (saved) return saved;
-  return process.env.NVIDIA_API_KEY?.trim() || '';
+  return '';
 }
 
 export async function resolveGeminiApiKey(userId?: string): Promise<string> {
@@ -15,28 +15,28 @@ export async function resolveGeminiApiKey(userId?: string): Promise<string> {
     const saved = u?.geminiApiKey?.trim();
     if (saved) return saved;
   }
-  return process.env.GEMINI_API_KEY?.trim() || '';
+  return '';
 }
 
 export async function resolveOpenAiApiKey(userId: string): Promise<string> {
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { openaiApiKey: true } });
   const saved = u?.openaiApiKey?.trim();
   if (saved) return saved;
-  return process.env.OPENAI_API_KEY?.trim() || '';
+  return '';
 }
 
 export async function resolveAnthropicApiKey(userId: string): Promise<string> {
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { anthropicApiKey: true } });
   const saved = u?.anthropicApiKey?.trim();
   if (saved) return saved;
-  return process.env.ANTHROPIC_API_KEY?.trim() || '';
+  return '';
 }
 
 export async function resolveXaiApiKey(userId: string): Promise<string> {
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { xaiApiKey: true } });
   const saved = u?.xaiApiKey?.trim();
   if (saved) return saved;
-  return process.env.XAI_API_KEY?.trim() || '';
+  return '';
 }
 
 export type AiProvider = 'nvidia' | 'gemini' | 'openai' | 'anthropic' | 'xai' | 'none';
