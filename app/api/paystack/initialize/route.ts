@@ -21,18 +21,13 @@ export async function POST(req: Request) {
 
   const planDef = PLANS[plan];
   const secret = process.env.PAYSTACK_SECRET_KEY;
+  // Never grant a paid plan when payment configuration is missing. The old
+  // demo shortcut could accidentally make Premium/Ultimate free in production.
   if (!secret || secret.startsWith('sk_test_xxxx')) {
-    // Dev/demo mode: upgrade tier immediately without hitting Paystack
-    const expiry = new Date();
-    expiry.setMonth(expiry.getMonth() + 1);
-    await prisma.user.update({
-      where: { id: user.userId },
-      data: { subscriptionTier: planDef.tier, subscriptionExpiry: expiry },
-    });
-    await prisma.walletTxn.create({
-      data: { userId: user.userId, type: 'DEBIT', amount: planDef.amount, reference: `SUB_${Date.now()}`, status: 'completed' },
-    });
-    return NextResponse.json({ ok: true, demo: true, tier: planDef.tier });
+    return NextResponse.json(
+      { error: 'Subscription payments are temporarily unavailable. Please try again later.' },
+      { status: 503 }
+    );
   }
 
   const u = await prisma.user.findUnique({ where: { id: user.userId } });

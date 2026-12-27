@@ -10,6 +10,7 @@ import { fetchRelevantChunks, buildRagContext } from '@/lib/rag';
 import { runLiproAiPipeline } from '@/lib/lipro/pipeline';
 import type { PipelineInput } from '@/lib/lipro/types';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
+import { assertUploadAllowed } from '@/lib/subscription';
 
 // Matches app/api/materials/route.ts — a chat-attached scanned PDF goes
 // through the same OCR ingestion path and needs the same higher ceiling.
@@ -68,13 +69,29 @@ export async function POST(req: Request) {
 
   if (!message.trim()) return NextResponse.json({ error: 'Message is required' }, { status: 422 });
 
+  // BYOK: every student must configure their own provider key. Do not silently
+  // fall back to a platform-wide key that would make LIPRO pay their AI bill.
+  const providers = await resolveAiProviders(user.userId);
+  if (providers.length === 0) {
+    return NextResponse.json(
+      { error: 'Add your own AI API key in Settings before using LIPRO AI.', code: 'NO_API_KEY' },
+      { status: 422 }
+    );
+  }
+
+  // Chat attachments are ingested here rather than through /api/materials,
+  // so apply the same daily upload quota to this path as well.
+  if (files && files.length > 0) {
+    const uploadGate = await assertUploadAllowed(user.userId);
+    if (uploadGate.ok === false) return uploadGate.response;
+  }
+
   // Resolved once and reused both for ingestion (so uploads embed with the same
   // provider that will answer the message) and the pipeline call below.
   // `providers` is the full priority-ordered list — see generateQuestionsFromText
   // in lib/question-gen.ts for why the pipeline needs to try more than the
   // first one (Groq's free tier 429s persistently once its daily quota is
   // spent, and this account also has a working NVIDIA key configured).
-  const providers = await resolveAiProviders(user.userId);
   const provider: AiProviderConfig = providers[0] ?? { provider: 'none', apiKey: '', baseURL: '', model: '' };
 
   const allDocContexts: DocContext[] = [];
