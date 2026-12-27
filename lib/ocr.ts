@@ -79,6 +79,9 @@ export async function extractTextFromImage(buffer: Buffer, userId: string): Prom
             },
           ],
         }),
+        // Prevent a stalled vision request from holding the entire chat request
+        // open until Vercel's 300-second function limit.
+        signal: AbortSignal.timeout(30_000),
       });
 
       if (res.ok) {
@@ -103,7 +106,12 @@ export async function extractTextFromImage(buffer: Buffer, userId: string): Prom
       const detail = await res.text().catch(() => '');
       throw new Error(`Vision model request failed: ${res.status}${detail ? ` — ${detail.slice(0, 200)}` : ''}`);
     } catch (err: any) {
-      // Network / timeout style errors — try next model if we still have options
+      // A timeout is a hard per-page deadline. Retrying another model here
+      // would double the worst-case wait for every scanned page.
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        throw new Error('Text recognition timed out for a page. Try a clearer or text-based PDF.');
+      }
+      // Other network errors may recover with the next configured model.
       if (models.indexOf(model) < models.length - 1) {
         lastStatus = 0;
         lastDetail = err?.message || 'request failed';

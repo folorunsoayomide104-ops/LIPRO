@@ -162,7 +162,7 @@ export async function extractText(buffer: Buffer, mimeType: string, userId?: str
       // times out well before the last page even starts). Run pages
       // concurrently, capped, to keep wall-clock time roughly (pages /
       // OCR_CONCURRENCY) instead of (pages) call-durations.
-      const OCR_CONCURRENCY = 4;
+      const OCR_CONCURRENCY = 6;
       const ocrPages: string[] = new Array(images.length).fill('');
       let lastOcrError: string | null = null;
       let nextIndex = 0;
